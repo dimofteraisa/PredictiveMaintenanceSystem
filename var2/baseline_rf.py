@@ -7,6 +7,7 @@ from sklearn.ensemble import RandomForestRegressor
 from database import get_connection, save_results
 from preprocessing import discover_subsets, prepare_subset
 from metrics import evaluate_predictions
+from checkpointing import save_rf_checkpoint
 
 PLOTS_DIR = "plots"
 MODEL_NAME = "RandomForest"
@@ -65,6 +66,17 @@ if __name__ == "__main__":
 
             model = RandomForestRegressor(n_estimators=150, max_depth=14, random_state=42, n_jobs=-1)
             model.fit(data["x_train_rf"], data["y_train_rf"])
+
+            ckpt_path = save_rf_checkpoint(
+                estimator=model,
+                subset=sub,
+                window_size=data["x_win_train"].shape[1],
+                active_features=data["active_features"],
+                scaler=data.get("scaler"),
+                model_name=MODEL_NAME,
+            )
+            print(f"[{sub}] checkpoint RF salvat in: {ckpt_path}")
+
             y_pred = model.predict(data["x_test_rf"])
 
             res = evaluate_predictions(data["y_test"], y_pred)

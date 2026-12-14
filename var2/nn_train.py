@@ -22,6 +22,7 @@ from preprocessing import discover_subsets, prepare_subset
 from metrics import evaluate_predictions
 from database import get_connection, save_results
 from nn_model import LSTMRegressor
+from checkpointing import save_nn_checkpoint
 
 PLOTS_DIR = "plots"
 SEED = 42
@@ -55,7 +56,7 @@ def train_model(
     patience=7
 ):
     """
-    antreneaza modelul lstm sau bilstm si returneaza modelul antrenat
+    antreneaza modelul lstm sau bilstm si returneaza (model, best_val_loss).
 
     split intern 90/10 pentru validare
     tensorii sunt pre-alocati o singura data; batch-urile se genereaza
@@ -106,7 +107,7 @@ def train_model(
     criterion = nn.MSELoss()
 
     best_val_loss = float("inf")
-    best_state = None
+    best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
     no_improve = 0
 
     for epoch in range(1, epochs + 1):
@@ -163,7 +164,7 @@ def train_model(
 
     model.load_state_dict(best_state)
     print(f"  cel mai bun val_loss: {best_val_loss:.4f}", flush=True)
-    return model
+    return model, best_val_loss
 
 
 @torch.no_grad()
@@ -233,7 +234,7 @@ def run(
 ):
     """
     functia principala: incarcare date, antrenare, evaluare,
-    salvare in sqlite si generare grafice.
+    salvare checkpoint si sqlite si generare grafice.
 
     parametri:
         model_name   : "LSTM" sau "BiLSTM"
@@ -280,7 +281,7 @@ def run(
         )
 
         print(f"[{sub}] antrenare {model_name}...", flush=True)
-        model = train_model(
+        model, best_val_loss = train_model(
             x_tr, y_tr,
             input_size=n_feat,
             bidirectional=bidirectional,
@@ -292,6 +293,22 @@ def run(
             lr=lr,
             device=device
         )
+
+        ckpt_path = save_nn_checkpoint(
+            model_state_dict=model.state_dict(),
+            subset=sub,
+            model_name=model_name,
+            input_size=n_feat,
+            hidden_size=hidden_size,
+            num_layers=num_layers,
+            dropout=dropout,
+            bidirectional=bidirectional,
+            window_size=x_tr.shape[1],
+            active_features=data["active_features"],
+            scaler=data.get("scaler"),
+            best_val_loss=best_val_loss,
+        )
+        print(f"[{sub}] checkpoint salvat in: {ckpt_path}", flush=True)
 
         y_pred = predict(model, x_te, batch_size, device)
         y_pred = np.clip(y_pred, 0, None)   # rul nu poate fi negativ
