@@ -2,12 +2,10 @@ import os
 import glob
 import numpy as np
 import pandas as pd
+from sklearn.cluster import KMeans
 from sklearn.preprocessing import StandardScaler
 
-DATA_DIR = "data"
-RUL_CAP = 125
-WINDOW_SIZE = 30
-STEP_SIZE = 1
+from pdm.config import DATA_DIR, RUL_CAP, WINDOW_SIZE, STEP_SIZE
 
 COL_NAMES = ["unit_number", "time_cycles", "setting_1", "setting_2", "setting_3"] + [
     f"sensor_{i}" for i in range(1, 22)
@@ -53,6 +51,30 @@ def build_sliding_windows(df, feature_cols, window_size=WINDOW_SIZE, step_size=S
     return x_arr, y_arr, padded_units
 
 
+def extract_temporal_features(windows_3d):
+    """
+    M5: feature engineering temporal pentru modele tabulare (random forest).
+
+    primeste ferestre (N, T, F) si intoarce (N, F*5) cu, per trasatura:
+    media, deviatia standard, minimul, maximul si panta (slope) pe fereastra.
+    aplicata identic la antrenare si la inferenta (flag salvat in checkpoint).
+    """
+    if windows_3d.ndim != 3:
+        raise ValueError(f"se asteapta tensor 3d (N, T, F), primit: {windows_3d.shape}")
+    n, t, f = windows_3d.shape
+    mean = windows_3d.mean(axis=1)
+    std = windows_3d.std(axis=1)
+    mn = windows_3d.min(axis=1)
+    mx = windows_3d.max(axis=1)
+    # panta = coeficientul liniar al regresiei pe axa timp (pas 0..T-1)
+    time_idx = np.arange(t, dtype=np.float32)
+    time_centered = time_idx - time_idx.mean()
+    denom = float((time_centered ** 2).sum()) or 1.0
+    # (N, T, F) x (T,) -> (N, F)
+    slope = np.einsum("ntf,t->nf", windows_3d, time_centered) / denom
+    return np.concatenate([mean, std, mn, mx, slope], axis=1).astype(np.float32)
+
+
 def prepare_subset(subset, data_dir=DATA_DIR):
     train_df = pd.read_csv(os.path.join(data_dir, f"train_{subset}.txt"), sep=r"\s+", header=None, names=COL_NAMES)
     test_df = pd.read_csv(os.path.join(data_dir, f"test_{subset}.txt"), sep=r"\s+", header=None, names=COL_NAMES)
@@ -83,6 +105,9 @@ def prepare_subset(subset, data_dir=DATA_DIR):
 
     return {
         "active_features": active_features,
+        # scaler-ul real fit-uit strict pe train, necesar la inferenta
+        # (altfel checkpoint-urile c-mapss s-ar salva cu scaler=none)
+        "scaler": scaler,
         "x_train_rf": train_scaled[active_features].values,
         "y_train_rf": train_scaled["RUL"].values,
         "x_test_rf": test_last[active_features].values,
@@ -94,3 +119,62 @@ def prepare_subset(subset, data_dir=DATA_DIR):
         "padded_count": padded_count,
         "min_test_len": int(test_df.groupby("unit_number").size().min())
     }
+
+
+# ---------------------------------------------------------------------------
+# M6: normalizare conditionata pe regim de operare
+# ---------------------------------------------------------------------------
+class RegimeNormalizer:
+    """
+    normalizare z-score conditionata pe regim de operare.
+
+    unele utilaje (si seturile c-mapss fd002/fd004) functioneaza in mai multe
+    regimuri (sarcini / altitudini / turatii). un singur scaler global amesteca
+    regimurile si strica normalizarea. aceasta clasa grupeaza esantioanele in
+    `n_regimes` regimuri prin kmeans pe coloanele de regim (ex. setarile
+    operationale) si invata un scaler z-score separat per regim.
+
+    fit se face strict pe train; transform aplica exact aceeasi transformare
+    (acelasi kmeans + aceleasi scalere) la validare, test si inferenta.
+
+    este picklabila -> se salveaza direct in checkpoint.
+    """
+
+    def __init__(self, regime_cols, feature_cols, n_regimes=6, seed=42):
+        self.regime_cols = list(regime_cols)
+        self.feature_cols = list(feature_cols)
+        self.n_regimes = int(n_regimes)
+        self.seed = int(seed)
+        self.kmeans = None
+        self.scalers = {}   # regime_id -> StandardScaler
+
+    def fit(self, df):
+        regime_vals = df[self.regime_cols].to_numpy(dtype=np.float64)
+        self.kmeans = KMeans(n_clusters=self.n_regimes, random_state=self.seed, n_init=10)
+        labels = self.kmeans.fit_predict(regime_vals)
+        feats = df[self.feature_cols].to_numpy(dtype=np.float64)
+        for r in range(self.n_regimes):
+            mask = labels == r
+            sc = StandardScaler()
+            if np.any(mask):
+                sc.fit(feats[mask])
+            else:
+                # regim gol: scaler neutru (fara transformare)
+                sc.fit(np.zeros((1, len(self.feature_cols))))
+            self.scalers[r] = sc
+        return self
+
+    def transform(self, df):
+        if self.kmeans is None:
+            raise ValueError("RegimeNormalizer nu a fost fit-uit inainte de transform.")
+        out = df.copy()
+        regime_vals = out[self.regime_cols].to_numpy(dtype=np.float64)
+        labels = self.kmeans.predict(regime_vals)
+        feats = out[self.feature_cols].to_numpy(dtype=np.float64)
+        scaled = np.empty_like(feats)
+        for r in range(self.n_regimes):
+            mask = labels == r
+            if np.any(mask):
+                scaled[mask] = self.scalers[r].transform(feats[mask])
+        out[self.feature_cols] = scaled.astype(np.float32)
+        return out

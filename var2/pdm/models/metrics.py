@@ -15,6 +15,12 @@ def compute_critical_zone_rmse(y_true, y_pred, threshold=30):
     return float(np.sqrt(mean_squared_error(y_true[mask], y_pred[mask])))
 
 
+# alias canonic cu prag configurabil, folosit si de universal_trainer.py
+# pentru a evita duplicarea implementarii nasa / crit rmse
+def compute_critical_rmse(y_true, y_pred, crit_threshold=30.0):
+    return compute_critical_zone_rmse(y_true, y_pred, threshold=crit_threshold)
+
+
 def evaluate_predictions(y_true, y_pred):
     return {
         "rmse": float(np.sqrt(mean_squared_error(y_true, y_pred))),

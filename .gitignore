@@ -10,3 +10,8 @@ venv/
 models/
 *.pt
 *.joblib
+# Environment & editor
+.env
+.vscode/
+# Plots generate (cele 6 deja urmarite raman in repo; se ignora doar cele noi)
+var2/plots/*.png

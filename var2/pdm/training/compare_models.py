@@ -14,9 +14,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import matplotlib.ticker as ticker
 
-from database import get_connection
-
-PLOTS_DIR = "plots"
+from pdm.training.database import get_connection
+from pdm.config import PLOTS_DIR
 
 
 def compare():

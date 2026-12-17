@@ -18,14 +18,12 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-from preprocessing import discover_subsets, prepare_subset
-from metrics import evaluate_predictions
-from database import get_connection, save_results
-from nn_model import LSTMRegressor
-from checkpointing import save_nn_checkpoint
-
-PLOTS_DIR = "plots"
-SEED = 42
+from pdm.data.preprocessing import discover_subsets, prepare_subset
+from pdm.models.metrics import evaluate_predictions
+from pdm.training.database import get_connection, save_results
+from pdm.models.nn_model import LSTMRegressor
+from pdm.models.checkpointing import save_nn_checkpoint
+from pdm.config import PLOTS_DIR, SEED
 
 
 def set_seed(seed=SEED):

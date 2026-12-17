@@ -10,7 +10,7 @@
 # rezultatele se salveaza in pdm_database.db cu model_name='LSTM'.
 # graficul se salveaza in plots/comparatie_LSTM_<timestamp>.png
 
-from nn_train import run
+from pdm.training.nn_train import run
 
 if __name__ == "__main__":
     run(

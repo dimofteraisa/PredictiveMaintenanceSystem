@@ -1,6 +1,6 @@
 import sqlite3
 
-DB_PATH = "pdm_database.db"
+from pdm.config import DB_PATH
 
 
 def get_connection(db_path=DB_PATH):

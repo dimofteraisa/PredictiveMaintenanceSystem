@@ -1,15 +1,17 @@
 import os
 from datetime import datetime
 import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from sklearn.ensemble import RandomForestRegressor
 
-from database import get_connection, save_results
-from preprocessing import discover_subsets, prepare_subset
-from metrics import evaluate_predictions
-from checkpointing import save_rf_checkpoint
+from pdm.training.database import get_connection, save_results
+from pdm.data.preprocessing import discover_subsets, prepare_subset
+from pdm.models.metrics import evaluate_predictions
+from pdm.models.checkpointing import save_rf_checkpoint
+from pdm.config import PLOTS_DIR
 
-PLOTS_DIR = "plots"
 MODEL_NAME = "RandomForest"
 
 
